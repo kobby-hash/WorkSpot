@@ -6,6 +6,7 @@ import dns from "node:dns";
 import connectDB from "./config/db.js";
 import authRoutes from "./routes/authRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
+import spaceRoutes from "./routes/spaceRoutes.js";
 
 // Configure DNS to use Cloudflare
 dns.setServers(["1.1.1.1"]);
@@ -21,8 +22,10 @@ app.use(cors());
 app.use(express.json());
 
 // Mount routes
+// Mount routes
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
+app.use("/api/spaces", spaceRoutes);
 
 // Test route
 app.get("/", (req, res) => {
