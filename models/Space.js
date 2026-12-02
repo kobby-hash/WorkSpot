@@ -124,4 +124,22 @@ const spaceSchema = new mongoose.Schema(
 
 spaceSchema.index({ location: "2dsphere" });
 
+
+// Index for category filtering and newest-first sorting
+spaceSchema.index({
+  category: 1,
+  createdAt: -1,
+});
+
+// Index for price filtering and sorting
+spaceSchema.index({
+  "pricing.amountNGN": 1,
+});
+
+// Index for pricing model and price queries
+spaceSchema.index({
+  "pricing.model": 1,
+  "pricing.amountNGN": 1,
+});
+
 export const Space = mongoose.model("Space", spaceSchema);
