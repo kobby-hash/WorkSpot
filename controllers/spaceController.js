@@ -406,19 +406,15 @@ export const getAllSpaces = async (req, res) => {
       sort,
     } = req.query;
 
-    // ========================================
+   
     // 1. PAGINATION VALIDATION
-    // ========================================
-
     const { currentPage, itemsPerPage, skip } = getOffsetPagination({
       page,
       limit,
     });
 
-    // ========================================
+ 
     // 2. BOOLEAN VALIDATION
-    // ========================================
-
     const parsedHasAC = parseBooleanParam(hasAC);
     const parsedHasSockets = parseBooleanParam(hasSockets);
     const parsedHasQuietZone = parseBooleanParam(hasQuietZone);
@@ -436,10 +432,8 @@ export const getAllSpaces = async (req, res) => {
       });
     }
 
-    // ========================================
+    
     // 3. ENUM VALIDATION
-    // ========================================
-
     const parsedCategory = parseEnumParam(category, ALLOWED_CATEGORIES);
 
     const parsedPricingModel = parseEnumParam(
@@ -636,20 +630,16 @@ export const getAllSpaces = async (req, res) => {
       totalCount = count;
     }
 
-    // ========================================
+  
     // 8. PAGINATION METADATA
-    // ========================================
-
     const pagination = buildPaginationMeta({
       totalCount,
       currentPage,
       itemsPerPage,
     });
 
-    // ========================================
+   
     // 9. RESPONSE
-    // ========================================
-
     return res.status(200).json({
       success: true,
       count: spaces.length,
@@ -667,11 +657,8 @@ export const getAllSpaces = async (req, res) => {
   }
 };
 
-// ========================================
 // GET SINGLE WORKSPACE
 // route GET /api/spaces/:id
-// ========================================
-
 export const getSpaceById = async (req, res) => {
   try {
     const space = await Space.findById(req.params.id);

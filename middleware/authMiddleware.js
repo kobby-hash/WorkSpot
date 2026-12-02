@@ -4,8 +4,8 @@ import jwt from "jsonwebtoken";
 
 const JWT_SECRET = process.env.JWT_SECRET;
 const ALLOWED_ALGORITHMS = ["HS256"];
-const EXPECTED_ISSUER = process.env.JWT_ISSUER;     // Optional: e.g. "auth.example.com"
-const EXPECTED_AUDIENCE = process.env.JWT_AUDIENCE;   // Optional: e.g. "api.example.com"
+const EXPECTED_ISSUER = process.env.JWT_ISSUER;     
+const EXPECTED_AUDIENCE = process.env.JWT_AUDIENCE; 
 
 if (!JWT_SECRET || JWT_SECRET.length < 32) {
   throw new Error("FATAL: JWT_SECRET must be set and at least 32 characters long.");

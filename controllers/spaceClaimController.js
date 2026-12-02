@@ -2,10 +2,7 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import { Space } from "../models/Space.js";
 
-// ======================================
 // CLAIM VALIDATION
-// ======================================
-
 const claimSchema = z
   .object({
     phoneNumber: z.string().trim().min(7).max(20),
@@ -18,11 +15,9 @@ const claimSchema = z
   })
   .strict();
 
-// ======================================
+
 // SUBMIT WORKSPACE CLAIM
 // POST /api/spaces/:id/claim
-// ======================================
-
 export const submitSpaceClaim = async (req, res) => {
   try {
     const { id } = req.params;
@@ -116,11 +111,8 @@ export const submitSpaceClaim = async (req, res) => {
   }
 };
 
-// ======================================
 // APPROVE WORKSPACE CLAIM
 // PATCH /api/spaces/:id/claim/approve
-// ======================================
-
 export const approveSpaceClaim = async (req, res) => {
   try {
     const { id } = req.params;
@@ -191,11 +183,8 @@ export const approveSpaceClaim = async (req, res) => {
   }
 };
 
-// ======================================
 // REJECT WORKSPACE CLAIM
 // PATCH /api/spaces/:id/claim/reject
-// ======================================
-
 export const rejectSpaceClaim = async (req, res) => {
   try {
     const { id } = req.params;

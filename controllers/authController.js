@@ -47,11 +47,8 @@ const generateToken = (user) => {
   );
 };
 
-// ======================================
 // REGISTER USER
 // POST /api/auth/register
-// ======================================
-
 export const registerUser = async (req, res) => {
   try {
     const result = registerSchema.safeParse(req.body);
@@ -116,11 +113,9 @@ export const registerUser = async (req, res) => {
   }
 };
 
-// ======================================
+
 // LOGIN USER
 // POST /api/auth/login
-// ======================================
-
 export const loginUser = async (req, res) => {
   try {
     const result = loginSchema.safeParse(req.body);
