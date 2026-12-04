@@ -16,7 +16,6 @@ export const createSpace = async (req, res) => {
       pricing,
       operatingHours,
       photos,
-      createdBy, // TODO: Replace with req.user.id once auth is added
     } = req.body;
 
     const newSpace = await Space.create({
@@ -31,7 +30,7 @@ export const createSpace = async (req, res) => {
       pricing,
       operatingHours,
       photos,
-      createdBy,
+      createdBy: req.user._id,
     });
 
     return res.status(201).json({
@@ -41,13 +40,20 @@ export const createSpace = async (req, res) => {
     });
   } catch (error) {
     if (error.name === "ValidationError" || error.name === "CastError") {
-      return res.status(400).json({ success: false, message: error.message });
+      return res.status(400).json({
+        success: false,
+        message: error.message,
+      });
     }
+
     console.error("Error creating space:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
   }
 };
-
 
 const MINUTES_PER_DAY = 1440;
 const MINUTES_PER_WEEK = MINUTES_PER_DAY * 7;
@@ -61,7 +67,8 @@ const toMinutes = (timeStr) => {
 };
 
 const formatTime12h = (totalMinutesInDay) => {
-  const normalized = ((totalMinutesInDay % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+  const normalized =
+    ((totalMinutesInDay % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
   const hours24 = Math.floor(normalized / 60);
   const mins = normalized % 60;
   const period = hours24 >= 12 ? "PM" : "AM";
@@ -74,7 +81,9 @@ const formatNextTransition = (targetWeekMin, currentWeekMin, timeZone) => {
 
   const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const diffMinutes = targetWeekMin - currentWeekMin;
-  const targetDayIndex = Math.floor((targetWeekMin % MINUTES_PER_WEEK) / MINUTES_PER_DAY);
+  const targetDayIndex = Math.floor(
+    (targetWeekMin % MINUTES_PER_WEEK) / MINUTES_PER_DAY,
+  );
   const timeLabel = formatTime12h(targetWeekMin);
 
   // Build an actual Date object in the target timezone for exact ISO/Date output
@@ -82,8 +91,12 @@ const formatNextTransition = (targetWeekMin, currentWeekMin, timeZone) => {
   const baseDate = new Date(now.toLocaleString("en-US", { timeZone }));
   const targetDate = new Date(baseDate.getTime() + diffMinutes * 60 * 1000);
 
-  const currentDayIndex = Math.floor((currentWeekMin % MINUTES_PER_WEEK) / MINUTES_PER_DAY);
-  const dayDiff = Math.floor(targetWeekMin / MINUTES_PER_DAY) - Math.floor(currentWeekMin / MINUTES_PER_DAY);
+  const currentDayIndex = Math.floor(
+    (currentWeekMin % MINUTES_PER_WEEK) / MINUTES_PER_DAY,
+  );
+  const dayDiff =
+    Math.floor(targetWeekMin / MINUTES_PER_DAY) -
+    Math.floor(currentWeekMin / MINUTES_PER_DAY);
 
   let relativeLabel;
   if (dayDiff === 0) {
@@ -123,28 +136,41 @@ const getSpaceStatus = (operatingHours = [], timeZone = "UTC") => {
     if (openMin === null || closeMin === null) continue;
 
     for (const weekOffset of [0, 1]) {
-      const start = weekOffset * MINUTES_PER_WEEK + entry.dayOfWeek * MINUTES_PER_DAY + openMin;
+      const start =
+        weekOffset * MINUTES_PER_WEEK +
+        entry.dayOfWeek * MINUTES_PER_DAY +
+        openMin;
       let end;
 
       if (openMin === 0 && closeMin === 0) {
         // 24-hour window
         end = start + MINUTES_PER_DAY;
       } else if (closeMin > openMin) {
-        end = weekOffset * MINUTES_PER_WEEK + entry.dayOfWeek * MINUTES_PER_DAY + closeMin;
+        end =
+          weekOffset * MINUTES_PER_WEEK +
+          entry.dayOfWeek * MINUTES_PER_DAY +
+          closeMin;
       } else {
         // Overnight window crossing midnight into the next day
-        end = weekOffset * MINUTES_PER_WEEK + entry.dayOfWeek * MINUTES_PER_DAY + closeMin + MINUTES_PER_DAY;
+        end =
+          weekOffset * MINUTES_PER_WEEK +
+          entry.dayOfWeek * MINUTES_PER_DAY +
+          closeMin +
+          MINUTES_PER_DAY;
       }
 
       // Shift back by 1 week if an overnight shift from previous week spills into currentWeekMin
       intervals.push({ start, end });
-      intervals.push({ start: start - MINUTES_PER_WEEK, end: end - MINUTES_PER_WEEK });
+      intervals.push({
+        start: start - MINUTES_PER_WEEK,
+        end: end - MINUTES_PER_WEEK,
+      });
     }
   }
 
   // Check if currently inside an active open interval
   const activeInterval = intervals.find(
-    ({ start, end }) => currentWeekMin >= start && currentWeekMin < end
+    ({ start, end }) => currentWeekMin >= start && currentWeekMin < end,
   );
 
   if (activeInterval) {
@@ -155,7 +181,11 @@ const getSpaceStatus = (operatingHours = [], timeZone = "UTC") => {
 
     return {
       isOpen: true,
-      closesNext: formatNextTransition(activeInterval.end, currentWeekMin, timeZone),
+      closesNext: formatNextTransition(
+        activeInterval.end,
+        currentWeekMin,
+        timeZone,
+      ),
       opensNext: nextOpenInterval
         ? formatNextTransition(nextOpenInterval.start, currentWeekMin, timeZone)
         : null,
@@ -200,39 +230,40 @@ export const getAllSpaces = async (req, res) => {
     }
     if (city) filter.city = new RegExp(`^${city}$`, "i"); // Case-insensitive exact match
     if (category) filter.category = category;
-    if (neighborhood) filter.neighborhood = new RegExp(`^${neighborhood}$`, "i");
+    if (neighborhood)
+      filter.neighborhood = new RegExp(`^${neighborhood}$`, "i");
     if (hasAC !== undefined) {
       filter["amenities.hasAC"] = hasAC === "true";
     }
-    
+
     if (hasSockets !== undefined) {
       filter["amenities.hasSockets"] = hasSockets === "true";
     }
-    
+
     if (hasQuietZone !== undefined) {
       filter["amenities.hasQuietZone"] = hasQuietZone === "true";
     }
 
     // this handles Filtering  by minimum price
-if (minPrice !== undefined) {
-  filter["pricing.amountNGN"] = {
-    ...filter["pricing.amountNGN"],
-    $gte: Number(minPrice),
-  };
-}
+    if (minPrice !== undefined) {
+      filter["pricing.amountNGN"] = {
+        ...filter["pricing.amountNGN"],
+        $gte: Number(minPrice),
+      };
+    }
 
-// this handles Filtering  by maximum price
-if (maxPrice !== undefined) {
-  filter["pricing.amountNGN"] = {
-    ...filter["pricing.amountNGN"],
-    $lte: Number(maxPrice),
-  };
-}
+    // this handles Filtering  by maximum price
+    if (maxPrice !== undefined) {
+      filter["pricing.amountNGN"] = {
+        ...filter["pricing.amountNGN"],
+        $lte: Number(maxPrice),
+      };
+    }
 
-// this handles Filtering by pricing model/ranges
-if (pricingModel) {
-  filter["pricing.model"] = pricingModel;
-}
+    // this handles Filtering by pricing model/ranges
+    if (pricingModel) {
+      filter["pricing.model"] = pricingModel;
+    }
 
     const spaces = await Space.find(filter).sort({ createdAt: -1 });
 
@@ -243,7 +274,9 @@ if (pricingModel) {
     });
   } catch (error) {
     console.error("Error fetching spaces:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -266,10 +299,14 @@ export const getSpaceById = async (req, res) => {
     });
   } catch (error) {
     if (error.name === "CastError") {
-      return res.status(400).json({ success: false, message: "Invalid workspace ID format" });
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid workspace ID format" });
     }
     console.error("Error fetching space:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -278,15 +315,16 @@ export const getSpaceById = async (req, res) => {
 export const updateSpace = async (req, res) => {
   try {
     // Prevent clients from overwriting/editing ownership or timestamps
-    const { createdBy, _id, createdAt, updatedAt, ...allowedUpdates } = req.body;
+    const { createdBy, _id, createdAt, updatedAt, ...allowedUpdates } =
+      req.body;
 
     const updatedSpace = await Space.findByIdAndUpdate(
       req.params.id,
       { $set: allowedUpdates },
       {
-        new: true,           // Return the updated document rather than the old one
+        new: true, // Return the updated document rather than the old one
         runValidators: true, // Enforce Mongoose schema validation on updates
-      }
+      },
     );
 
     if (!updatedSpace) {
@@ -306,7 +344,9 @@ export const updateSpace = async (req, res) => {
       return res.status(400).json({ success: false, message: error.message });
     }
     console.error("Error updating space:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -329,9 +369,13 @@ export const deleteSpace = async (req, res) => {
     });
   } catch (error) {
     if (error.name === "CastError") {
-      return res.status(400).json({ success: false, message: "Invalid workspace ID format" });
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid workspace ID format" });
     }
     console.error("Error deleting space:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
