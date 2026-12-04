@@ -1,74 +1,85 @@
+import mongoose from "mongoose";
 import Status from "../models/Status.js";
 import { Space } from "../models/Space.js";
+import User from "../models/User.js";
 import { calculateFieldConsensus } from "../utils/statusCalculator.js";
 
-// POST /api/status/:spaceId
-// Create or update a user's active status report
+// CREATE OR UPDATE A STATUS REPORT
 export const createStatusReport = async (req, res) => {
   try {
     const { spaceId } = req.params;
     const { powerStatus, internetStatus, occupancy, noiseLevel } = req.body;
 
-    // Validate required fields
     if (!powerStatus || !internetStatus || !occupancy || !noiseLevel) {
       return res.status(400).json({
-        success: false,
         message: "All status fields are required",
       });
     }
 
-    // Check whether workspace exists
     const space = await Space.findById(spaceId);
 
     if (!space) {
       return res.status(404).json({
-        success: false,
         message: "Workspace not found",
       });
     }
 
-    // Reports expire after 2 hours
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 2 * 60 * 60 * 1000);
 
-    // Find all active reports submitted by this user for this workspace
     const existingReports = await Status.find({
       space: spaceId,
       reportedBy: req.user._id,
       expiresAt: { $gt: now },
     }).sort({ reportedAt: -1 });
 
-    // If active reports exist, update the newest one
+    let statusReport;
+
     if (existingReports.length > 0) {
       const latestReport = existingReports[0];
 
-      latestReport.powerStatus = powerStatus;
-      latestReport.internetStatus = internetStatus;
-      latestReport.occupancy = occupancy;
-      latestReport.noiseLevel = noiseLevel;
-      latestReport.reportedAt = now;
-      latestReport.expiresAt = expiresAt;
+      // A verified report must not be reused for another
+      // trust-score adjustment.
+      if (latestReport.verificationStatus !== "pending") {
+        latestReport.expiresAt = now;
+        await latestReport.save();
 
-      await latestReport.save();
+        statusReport = await Status.create({
+          space: spaceId,
+          reportedBy: req.user._id,
+          powerStatus,
+          internetStatus,
+          occupancy,
+          noiseLevel,
+          expiresAt,
+        });
+      } else {
+        latestReport.powerStatus = powerStatus;
+        latestReport.internetStatus = internetStatus;
+        latestReport.occupancy = occupancy;
+        latestReport.noiseLevel = noiseLevel;
+        latestReport.reportedAt = now;
+        latestReport.expiresAt = expiresAt;
 
-      // Delete older duplicate active reports from the same user
-      if (existingReports.length > 1) {
+        statusReport = await latestReport.save();
+      }
+
+      // Remove any older duplicate active reports.
+      const duplicateIds = existingReports.slice(1).map((report) => report._id);
+
+      if (duplicateIds.length > 0) {
         await Status.deleteMany({
-          _id: {
-            $in: existingReports.slice(1).map((report) => report._id),
-          },
+          _id: { $in: duplicateIds },
         });
       }
 
       return res.status(200).json({
-        success: true,
-        message: "Your active status report has been updated",
-        data: latestReport,
+        message: "Status report updated successfully",
+        statusReport,
       });
     }
 
-    // If no active report exists, create a new one
-    const newReport = await Status.create({
+    statusReport = await Status.create({
       space: spaceId,
       reportedBy: req.user._id,
       powerStatus,
@@ -79,29 +90,25 @@ export const createStatusReport = async (req, res) => {
     });
 
     return res.status(201).json({
-      success: true,
-      message: "Status report submitted successfully",
-      data: newReport,
+      message: "Status report created successfully",
+      statusReport,
     });
   } catch (error) {
     console.error("Create status report error:", error);
 
-    if (error.name === "ValidationError" || error.name === "CastError") {
+    if (error.name === "CastError") {
       return res.status(400).json({
-        success: false,
-        message: error.message,
+        message: "Invalid workspace ID",
       });
     }
 
     return res.status(500).json({
-      success: false,
-      message: "Server error while submitting status report",
+      message: "Server error while creating status report",
     });
   }
 };
 
-// GET /api/status/:spaceId/reports
-// Get all active status reports for a workspace
+// GET ALL ACTIVE STATUS REPORTS FOR A WORKSPACE
 export const getSpaceStatusReports = async (req, res) => {
   try {
     const { spaceId } = req.params;
@@ -114,76 +121,209 @@ export const getSpaceStatusReports = async (req, res) => {
       .sort({ reportedAt: -1 });
 
     return res.status(200).json({
-      success: true,
       count: reports.length,
-      data: reports,
+      reports,
     });
   } catch (error) {
     console.error("Get status reports error:", error);
 
     if (error.name === "CastError") {
       return res.status(400).json({
-        success: false,
         message: "Invalid workspace ID",
       });
     }
 
     return res.status(500).json({
-      success: false,
-      message: "Server error while retrieving status reports",
+      message: "Server error while fetching status reports",
     });
   }
 };
 
-// GET /api/status/:spaceId
-// Get trust-weighted consensus for active reports
+// GET LATEST CONSENSUS STATUS FOR A WORKSPACE
 export const getLatestSpaceStatus = async (req, res) => {
   try {
     const { spaceId } = req.params;
 
-    const reports = await Status.find({
-      space: spaceId,
-      expiresAt: { $gt: new Date() },
-    })
-      .populate("reportedBy", "name trustScore")
-      .sort({ reportedAt: -1 });
+    const space = await Space.findById(spaceId);
 
-    // Return null if there are no active reports
-    if (reports.length === 0) {
-      return res.status(200).json({
-        success: true,
-        count: 0,
-        data: null,
+    if (!space) {
+      return res.status(404).json({
+        message: "Workspace not found",
       });
     }
 
-    // Calculate consensus separately for each field
-    const fields = ["powerStatus", "internetStatus", "occupancy", "noiseLevel"];
+    const reports = await Status.find({
+      space: spaceId,
+      expiresAt: { $gt: new Date() },
+    }).populate("reportedBy", "name trustScore");
 
-    const status = {};
-
-    for (const field of fields) {
-      status[field] = calculateFieldConsensus(reports, field);
+    if (reports.length === 0) {
+      return res.status(200).json({
+        count: 0,
+        message: "No active status reports available",
+        status: null,
+      });
     }
 
+    const status = {
+      powerStatus: calculateFieldConsensus(reports, "powerStatus"),
+      internetStatus: calculateFieldConsensus(reports, "internetStatus"),
+      occupancy: calculateFieldConsensus(reports, "occupancy"),
+      noiseLevel: calculateFieldConsensus(reports, "noiseLevel"),
+    };
+
     return res.status(200).json({
-      success: true,
       count: reports.length,
-      data: status,
+      status,
     });
   } catch (error) {
     console.error("Get latest status error:", error);
 
     if (error.name === "CastError") {
       return res.status(400).json({
-        success: false,
         message: "Invalid workspace ID",
       });
     }
 
     return res.status(500).json({
-      success: false,
-      message: "Server error while retrieving workspace status",
+      message: "Server error while fetching latest status",
     });
+  }
+};
+
+// VERIFY A STATUS REPORT AND UPDATE THE REPORTER'S TRUST SCORE
+export const verifyStatusReport = async (req, res) => {
+  const { reportId } = req.params;
+  const { decision } = req.body;
+
+  if (!["accurate", "inaccurate"].includes(decision)) {
+    return res.status(400).json({
+      message: "Decision must be either accurate or inaccurate",
+    });
+  }
+
+  const session = await mongoose.startSession();
+
+  try {
+    let verificationResult;
+
+    await session.withTransaction(async () => {
+      const report = await Status.findById(reportId).session(session);
+
+      if (!report) {
+        throw Object.assign(new Error("Status report not found"), {
+          statusCode: 404,
+        });
+      }
+
+      if (report.expiresAt <= new Date()) {
+        throw Object.assign(new Error("This report has expired"), {
+          statusCode: 400,
+        });
+      }
+
+      if (report.reportedBy.toString() === req.user._id.toString()) {
+        throw Object.assign(new Error("You cannot verify your own report"), {
+          statusCode: 403,
+        });
+      }
+
+      const space = await Space.findById(report.space).session(session);
+
+      if (!space) {
+        throw Object.assign(new Error("Workspace not found"), {
+          statusCode: 404,
+        });
+      }
+
+      const isAdmin = req.user.role === "admin";
+
+      const isAssignedManager =
+        req.user.role === "manager" &&
+        space.manager?.toString() === req.user._id.toString();
+
+      if (!isAdmin && !isAssignedManager) {
+        throw Object.assign(
+          new Error(
+            "Only the assigned workspace manager or an admin can verify reports",
+          ),
+          { statusCode: 403 },
+        );
+      }
+
+      const reportingUser = await User.findById(report.reportedBy).session(
+        session,
+      );
+
+      if (!reportingUser) {
+        throw Object.assign(new Error("Reporting user not found"), {
+          statusCode: 404,
+        });
+      }
+
+      const updatedReport = await Status.findOneAndUpdate(
+        {
+          _id: reportId,
+          verificationStatus: "pending",
+          trustScoreUpdated: false,
+          expiresAt: { $gt: new Date() },
+        },
+        {
+          $set: {
+            verificationStatus: decision,
+            verifiedBy: req.user._id,
+            verifiedAt: new Date(),
+            trustScoreUpdated: true,
+          },
+        },
+        {
+          new: true,
+          session,
+        },
+      );
+
+      if (!updatedReport) {
+        throw Object.assign(
+          new Error("This report has already been verified"),
+          { statusCode: 409 },
+        );
+      }
+
+      const previousTrustScore = reportingUser.trustScore ?? 50;
+
+      const scoreChange = decision === "accurate" ? 5 : -10;
+
+      const newTrustScore = Math.max(
+        0,
+        Math.min(100, previousTrustScore + scoreChange),
+      );
+
+      reportingUser.trustScore = newTrustScore;
+
+      await reportingUser.save({ session });
+
+      verificationResult = {
+        reportId: updatedReport._id,
+        verificationStatus: updatedReport.verificationStatus,
+        verifiedBy: req.user._id,
+        verifiedAt: updatedReport.verifiedAt,
+        previousTrustScore,
+        newTrustScore,
+        scoreChange: newTrustScore - previousTrustScore,
+      };
+    });
+
+    return res.status(200).json({
+      message: "Status report verified successfully",
+      result: verificationResult,
+    });
+  } catch (error) {
+    console.error("Status verification error:", error);
+
+    return res.status(error.statusCode || 500).json({
+      message: error.message || "Server error while verifying report",
+    });
+  } finally {
+    await session.endSession();
   }
 };

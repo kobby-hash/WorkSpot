@@ -2,7 +2,6 @@ import mongoose from "mongoose";
 
 const statusSchema = new mongoose.Schema(
   {
-    // Workspace this report belongs to
     space: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Space",
@@ -10,67 +9,79 @@ const statusSchema = new mongoose.Schema(
       index: true,
     },
 
-    // User who submitted the report
     reportedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
     },
 
-    // Electricity availability
     powerStatus: {
       type: String,
       enum: ["available", "unavailable", "unknown"],
       required: true,
     },
 
-    // Internet connectivity
     internetStatus: {
       type: String,
       enum: ["fast", "slow", "unavailable", "unknown"],
       required: true,
     },
 
-    // Workspace occupancy
     occupancy: {
       type: String,
       enum: ["low", "moderate", "high", "full"],
       required: true,
     },
 
-    // Noise level
     noiseLevel: {
       type: String,
       enum: ["quiet", "moderate", "loud"],
       required: true,
     },
 
-    // Time the report was submitted
     reportedAt: {
       type: Date,
       default: Date.now,
       required: true,
     },
 
-    // Time after which the report is considered stale
     expiresAt: {
       type: Date,
       required: true,
     },
+
+    // Verification information
+    verificationStatus: {
+      type: String,
+      enum: ["pending", "accurate", "inaccurate"],
+      default: "pending",
+    },
+
+    verifiedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    verifiedAt: {
+      type: Date,
+      default: null,
+    },
+
+    // Prevents multiple trust-score adjustments for one report
+    trustScoreUpdated: {
+      type: Boolean,
+      default: false,
+    },
   },
-  {
-    timestamps: true,
-  },
+  { timestamps: true },
 );
 
-// Automatically remove expired reports
+// Automatically delete expired reports
 statusSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
-// Improve retrieval of reports for a workspace
-statusSchema.index({
-  space: 1,
-  reportedAt: -1,
-});
+// Retrieve reports for a workspace, newest first
+statusSchema.index({ space: 1, reportedAt: -1 });
 
 const Status = mongoose.model("Status", statusSchema);
 
