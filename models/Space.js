@@ -1,6 +1,4 @@
-
 import mongoose from "mongoose";
-
 
 const operatingHourSchema = new mongoose.Schema(
   {
@@ -24,6 +22,14 @@ const spaceSchema = new mongoose.Schema(
     address: { type: String, required: true, trim: true },
     city: { type: String, required: true, trim: true, default: "Aba" },
     neighborhood: { type: String, trim: true, index: true },
+
+    // Maximum number of people the workspace can accommodate
+    capacity: {
+      type: Number,
+      min: 1,
+      default: null,
+    },
+
     photos: [{ type: String }],
 
     // GeoJSON Point — [longitude, latitude]
@@ -118,12 +124,10 @@ const spaceSchema = new mongoose.Schema(
       updatedAt: { type: Date },
     },
   },
-    
   { timestamps: true },
 );
 
 spaceSchema.index({ location: "2dsphere" });
-
 
 // Index for category filtering and newest-first sorting
 spaceSchema.index({

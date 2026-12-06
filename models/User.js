@@ -27,12 +27,19 @@ const userSchema = new mongoose.Schema(
       enum: ["worker", "manager", "admin"],
       default: "worker",
     },
+
+    trustScore: {
+      type: Number,
+      default: 50,
+      min: 0,
+      max: 100,
+    },
   },
   {
     timestamps: true,
   },
 );
 
-const User = mongoose.model("User", userSchema);
+const User = mongoose.models.User || mongoose.model("User", userSchema);
 
 export default User;

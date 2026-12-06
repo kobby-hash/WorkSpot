@@ -15,10 +15,7 @@ import {
   rejectSpaceClaim,
 } from "../controllers/spaceClaimController.js";
 
-import {
-  protect,
-  authorize,
-} from "../middleware/authMiddleware.js";
+import { protect, authorize } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
@@ -27,10 +24,7 @@ const router = express.Router();
 // ======================================
 
 // GET all workspaces and CREATE a workspace
-router
-.route("/")
-.get(getAllSpaces)
-.post(protect, createSpace);
+router.route("/").get(getAllSpaces).post(protect, createSpace);
 
 // GET nearby workspaces
 router.get("/nearby", getNearbySpaces);
@@ -40,18 +34,14 @@ router.get("/nearby", getNearbySpaces);
 // ======================================
 
 // Logged-in users can submit claims
-router.post(
-  "/:id/claim",
-  protect,
-  submitSpaceClaim
-);
+router.post("/:id/claim", protect, submitSpaceClaim);
 
 // Only administrators can approve claims
 router.patch(
   "/:id/claim/approve",
   protect,
   authorize("admin"),
-  approveSpaceClaim
+  approveSpaceClaim,
 );
 
 // Only administrators can reject claims
@@ -59,18 +49,16 @@ router.patch(
   "/:id/claim/reject",
   protect,
   authorize("admin"),
-  rejectSpaceClaim
+  rejectSpaceClaim,
 );
 
-
 // SINGLE WORKSPACE ROUTES
-
+// ======================================
 
 router
-router
-.route("/:id")
-.get(getSpaceById)
-.patch(protect, updateSpace)
-.delete(protect, deleteSpace);
+  .route("/:id")
+  .get(getSpaceById)
+  .patch(protect, updateSpace)
+  .delete(protect, deleteSpace);
 
 export default router;

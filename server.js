@@ -3,15 +3,28 @@ import dotenv from "dotenv";
 import cors from "cors";
 import dns from "node:dns";
 
-import connectDB from "./config/db.js";
-import spaceRoutes from "./routes/spaceRoutes.js";
-import authRoutes from "./routes/authRoutes.js";
-
 // Configure DNS to use Cloudflare
 dns.setServers(["1.1.1.1"]);
 
-// Load environment variables
-dotenv.config();
+// Load environment variables BEFORE importing application modules
+dotenv.config({ path: "./backend/.env" });
+
+// Import application modules after environment variables are loaded
+const [
+  { default: connectDB },
+  { default: spaceRoutes },
+  { default: authRoutes },
+  { default: statusRoutes },
+  { default: checkInRoutes },
+  { default: userRoutes },
+] = await Promise.all([
+  import("./config/db.js"),
+  import("./routes/spaceRoutes.js"),
+  import("./routes/authRoutes.js"),
+  import("./backend/routes/statusRoutes.js"),
+  import("./backend/routes/checkInRoutes.js"),
+  import("./backend/routes/userRoutes.js"),
+]);
 
 // Initialize Express
 const app = express();
@@ -24,6 +37,15 @@ app.use("/api/auth", authRoutes);
 
 // Workspace routes
 app.use("/api/spaces", spaceRoutes);
+
+// Live status routes
+app.use("/api/status", statusRoutes);
+
+// Check-in routes
+app.use("/api/checkins", checkInRoutes);
+
+// User profile routes
+app.use("/api/users", userRoutes);
 
 // Test route
 app.get("/", (req, res) => {
