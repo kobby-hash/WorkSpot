@@ -7,17 +7,22 @@ import {
   getSpaceById,
   updateSpace,
   deleteSpace,
+  submitSpaceClaim,
+  reviewSpaceClaim,
 } from "../controllers/spaceController.js";
 
 const router = express.Router();
 
-// GET all workspaces (Public)
-// POST a new workspace (Authentication required)
+// Public workspace routes
 router.route("/").get(getAllSpaces).post(protect, createSpace);
 
-// GET one workspace (Public)
-// PATCH a workspace (Authentication required)
-// DELETE a workspace (Authentication required)
+// Manager claim submission
+router.post("/:id/claim", protect, submitSpaceClaim);
+
+// Admin claim review
+router.patch("/:id/claim/review", protect, reviewSpaceClaim);
+
+// Individual workspace routes
 router
   .route("/:id")
   .get(getSpaceById)

@@ -10,6 +10,7 @@ This API provides functionality for:
 - User profile management.
 - Role-based access control.
 - Workspace creation and management.
+- Manager workspace claims and administrator approval.
 - Live workspace status reporting.
 - Status report verification.
 - Trust-score management.
@@ -67,19 +68,22 @@ WorkSpot uses three user roles.
 
 ### Role Permissions
 
-| Action                |                 Worker                  |         Manager          | Admin |
-| --------------------- | :-------------------------------------: | :----------------------: | :---: |
-| Register and log in   |                   Yes                   |           Yes            |  Yes  |
-| View profile          |                   Yes                   |           Yes            |  Yes  |
-| Update profile        |                   Yes                   |           Yes            |  Yes  |
-| View workspaces       |                   Yes                   |           Yes            |  Yes  |
-| Create workspace      |                   Yes                   |           Yes            |  Yes  |
-| Submit status report  |                   Yes                   |           Yes            |  Yes  |
-| View status reports   |                   Yes                   |           Yes            |  Yes  |
-| Verify status reports |                   No                    | Assigned workspaces only |  Yes  |
-| Manage workspace      | Own workspace, subject to authorization |   Authorized workspace   |  Yes  |
+| Action                   | Worker |         Manager          | Admin |
+| ------------------------ | :----: | :----------------------: | :---: |
+| Register and log in      |  Yes   |           Yes            |  Yes  |
+| View profile             |  Yes   |           Yes            |  Yes  |
+| Update profile           |  Yes   |           Yes            |  Yes  |
+| View workspaces          |  Yes   |           Yes            |  Yes  |
+| Create workspace listing |  Yes   |           Yes            |  Yes  |
+| Update workspace details |   No   | Assigned workspace only  |  Yes  |
+| Delete workspace         |   No   |            No            |  Yes  |
+| Submit a workspace claim |   No   |           Yes            |  No   |
+| Review workspace claims  |   No   |            No            |  Yes  |
+| Submit status report     |  Yes   |           Yes            |  Yes  |
+| View status reports      |  Yes   |           Yes            |  Yes  |
+| Verify status reports    |   No   | Assigned workspaces only |  Yes  |
 
-**Important:** A manager can verify reports only for a workspace assigned to them. Users cannot verify their own status reports, regardless of their role.
+**Important:** Creating a workspace does not automatically make its creator the manager. A manager must submit a claim for an unclaimed workspace, and an administrator must approve that claim before the manager is assigned. Managers can update only workspaces assigned to them. Only administrators can delete workspaces or review claims. For status reports, managers can verify reports only for their assigned workspaces. Users cannot verify their own status reports, regardless of role.
 
 ---
 
@@ -349,6 +353,28 @@ Workspace endpoints are mounted under:
 /api/spaces
 ```
 
+### Workspace Authorization Rules
+
+| Action                               | Access                     |
+| ------------------------------------ | -------------------------- |
+| View all workspaces or one workspace | Public                     |
+| Create a workspace listing           | Any authenticated user     |
+| Update workspace details             | Assigned manager or admin  |
+| Delete a workspace                   | Admin only                 |
+| Submit a workspace claim             | Authenticated manager only |
+| Approve or reject a workspace claim  | Admin only                 |
+
+**Important rules**
+
+- The workspace creator is recorded in `createdBy`; creation does not automatically assign that user as manager.
+- A new workspace starts with `manager: null` and `verificationStatus: "unclaimed"`.
+- A manager can claim a workspace only when it is unclaimed or its previous claim was rejected, and no manager is assigned.
+- A submitted claim changes the verification status to `pending`; the manager is not assigned yet.
+- Only an administrator can approve or reject a pending claim.
+- Approval changes the status to `verified` and assigns the applicant as the workspace manager.
+- Rejection changes the status to `rejected` and leaves the workspace without an assigned manager. A rejected claim can be submitted again.
+- Clients must not assign `manager`, `createdBy`, `verificationStatus`, or claim-review fields through the normal workspace update endpoint.
+
 ### 6.1 Get All Workspaces
 
 Retrieves available workspaces.
@@ -372,7 +398,7 @@ Retrieves the details of a specific workspace.
 **Endpoint**
 
 ```http
-GET /api/spaces/:spaceId
+GET /api/spaces/:id
 ```
 
 **Access:** Public
@@ -385,7 +411,7 @@ GET /api/spaces/WORKSPACE_ID
 
 ### 6.3 Create a Workspace
 
-Creates a new workspace.
+Creates a new workspace listing.
 
 **Endpoint**
 
@@ -393,7 +419,7 @@ Creates a new workspace.
 POST /api/spaces
 ```
 
-**Access:** Authenticated users
+**Access:** Any authenticated user
 
 **Headers**
 
@@ -418,20 +444,45 @@ Content-Type: application/json
 **Important Rules**
 
 - The user must be authenticated.
-- The workspace creator is assigned automatically using the authenticated user's ID.
-- Users must not provide `createdBy` as a way of assigning ownership.
+- The server assigns `createdBy` from the authenticated user's ID.
+- The creator does not automatically become the workspace manager.
+- A newly created workspace is unclaimed until a manager submits a claim and an administrator approves it.
 
 ### 6.4 Update a Workspace
 
-Updates an existing workspace.
+Updates permitted details of an existing workspace.
 
 **Endpoint**
 
 ```http
-PUT /api/spaces/:spaceId
+PATCH /api/spaces/:id
 ```
 
-**Access:** Authorized workspace creator, manager, or admin, according to the controller's authorization rules.
+**Access:** Assigned workspace manager or admin
+
+**Headers**
+
+```http
+Authorization: Bearer YOUR_JWT_TOKEN
+Content-Type: application/json
+```
+
+**Important Rules**
+
+- A manager can update only a workspace assigned to them.
+- An administrator can update any workspace.
+- Other authenticated users cannot update the workspace.
+- The update endpoint does not allow clients to change `manager`, `createdBy`, `verificationStatus`, or `claimDetails`.
+
+**Possible Errors**
+
+| Status Code | Description                                     |
+| ----------- | ----------------------------------------------- |
+| 400         | Invalid workspace ID or update information      |
+| 401         | Authentication required or invalid token        |
+| 403         | User is not authorized to update this workspace |
+| 404         | Workspace not found                             |
+| 500         | Internal server error                           |
 
 ### 6.5 Delete a Workspace
 
@@ -440,10 +491,159 @@ Deletes an existing workspace.
 **Endpoint**
 
 ```http
-DELETE /api/spaces/:spaceId
+DELETE /api/spaces/:id
 ```
 
-**Access:** Authorized workspace creator, manager, or admin, according to the controller's authorization rules.
+**Access:** Admin only
+
+**Headers**
+
+```http
+Authorization: Bearer YOUR_JWT_TOKEN
+```
+
+**Important Rule:** Workspace creators and managers cannot delete workspaces. Only an administrator can perform this operation.
+
+**Possible Errors**
+
+| Status Code | Description                                  |
+| ----------- | -------------------------------------------- |
+| 400         | Invalid workspace ID                         |
+| 401         | Authentication required or invalid token     |
+| 403         | Only an administrator can delete a workspace |
+| 404         | Workspace not found                          |
+| 500         | Internal server error                        |
+
+### 6.6 Submit a Workspace Claim
+
+Allows an authenticated manager to request assignment to an unclaimed workspace.
+
+**Endpoint**
+
+```http
+POST /api/spaces/:id/claim
+```
+
+**Access:** Authenticated managers only
+
+**Headers**
+
+```http
+Authorization: Bearer YOUR_JWT_TOKEN
+Content-Type: application/json
+```
+
+**Request Body**
+
+```json
+{
+  "phoneNumber": "0240000000",
+  "proofDocumentUrl": "https://example.com/workspace-proof",
+  "notes": "I manage this workspace and am submitting evidence for verification."
+}
+```
+
+The phone number and proof URL above are illustrative test values. Use appropriate real information and a valid evidence URL when using the API for an actual claim.
+
+**Successful Response — 201 Created**
+
+Returns the updated workspace with:
+
+- `verificationStatus: "pending"`
+- `manager: null`
+- `claimDetails.applicant` set to the authenticated manager's user ID.
+- Claim contact details, proof URL, notes, and submission timestamp recorded.
+- Review fields remain unset until an administrator reviews the claim.
+
+**Important Rules**
+
+- The requester must be authenticated and have the `manager` role.
+- The workspace must have no assigned manager.
+- The workspace verification status must be `unclaimed` or `rejected`.
+- A manager cannot claim a workspace that already has a pending or verified claim.
+- Submitting a claim does not immediately assign the manager.
+
+**Possible Errors**
+
+| Status Code | Description                                                               |
+| ----------- | ------------------------------------------------------------------------- |
+| 400         | Invalid workspace ID or missing/invalid claim information                 |
+| 401         | Authentication required or invalid token                                  |
+| 403         | The authenticated user is not a manager                                   |
+| 404         | Workspace not found                                                       |
+| 409         | Workspace is already assigned, or its claim cannot currently be submitted |
+| 500         | Internal server error                                                     |
+
+### 6.7 Review a Workspace Claim
+
+Allows an administrator to approve or reject a pending workspace claim.
+
+**Endpoint**
+
+```http
+PATCH /api/spaces/:id/claim/review
+```
+
+**Access:** Admin only
+
+**Headers**
+
+```http
+Authorization: Bearer YOUR_JWT_TOKEN
+Content-Type: application/json
+```
+
+**Request Body — Approve**
+
+```json
+{
+  "decision": "approve"
+}
+```
+
+**Request Body — Reject**
+
+```json
+{
+  "decision": "reject"
+}
+```
+
+**Successful Response — 200 OK**
+
+Returns the updated workspace and claim details.
+
+When approved:
+
+- `verificationStatus` becomes `verified`.
+- `manager` is assigned to the claim applicant.
+- `claimDetails.reviewedBy` records the administrator's user ID.
+- `claimDetails.reviewedAt` records the review timestamp.
+
+When rejected:
+
+- `verificationStatus` becomes `rejected`.
+- `manager` remains `null`.
+- The administrator and review timestamp are recorded.
+- A manager may submit a new claim later.
+
+**Important Rules**
+
+- Only an administrator can review claims.
+- Only claims with `verificationStatus: "pending"` can be reviewed.
+- A claim cannot be reviewed more than once.
+- The decision must be either `approve` or `reject`.
+
+**Possible Errors**
+
+| Status Code | Description                                       |
+| ----------- | ------------------------------------------------- |
+| 400         | Invalid workspace ID or decision                  |
+| 401         | Authentication required or invalid token          |
+| 403         | Only an administrator can review workspace claims |
+| 404         | Workspace not found                               |
+| 409         | No pending claim is available for review          |
+| 500         | Internal server error                             |
 
 ---
 
@@ -775,13 +975,23 @@ A user who does not have the required role receives `403 Forbidden`.
 
 Some operations require more than a general role.
 
+For workspace management:
+
+- Any authenticated user can create a workspace listing.
+- Creating a listing does not automatically assign the creator as its manager.
+- Only the manager assigned to a workspace or an administrator can update its details.
+- Only administrators can delete workspaces.
+- Authenticated users with the `manager` role can submit claims for eligible unclaimed or rejected workspaces.
+- Only administrators can approve or reject pending workspace claims.
+- A manager is assigned to a workspace only after an administrator approves the claim.
+
 For status report verification:
 
 - Administrators can verify reports across workspaces.
 - Managers can verify reports only for workspaces assigned to them.
 - Reporters cannot verify their own reports.
 
-These workspace-specific checks are enforced in the status controller.
+These workspace-specific checks are enforced in the relevant controllers.
 
 ---
 
@@ -805,16 +1015,16 @@ Authorization: Bearer YOUR_JWT_TOKEN
 
 ### 12.3 HTTP Status Codes
 
-| Code | Meaning                                                  |
-| ---- | -------------------------------------------------------- |
-| 200  | Request successful                                       |
-| 201  | Resource successfully created                            |
-| 400  | Bad request or invalid input                             |
-| 401  | Authentication required or invalid                       |
-| 403  | Insufficient permissions                                 |
-| 404  | Resource not found                                       |
-| 409  | Conflict, such as duplicate registration or verification |
-| 500  | Internal server error                                    |
+| Code | Meaning                                                                                      |
+| ---- | -------------------------------------------------------------------------------------------- |
+| 200  | Request successful                                                                           |
+| 201  | Resource successfully created                                                                |
+| 400  | Bad request or invalid input                                                                 |
+| 401  | Authentication required or invalid                                                           |
+| 403  | Insufficient permissions                                                                     |
+| 404  | Resource not found                                                                           |
+| 409  | Conflict, such as duplicate registration, an unavailable claim state, or repeat verification |
+| 500  | Internal server error                                                                        |
 
 ### 12.4 Important Security Considerations
 
