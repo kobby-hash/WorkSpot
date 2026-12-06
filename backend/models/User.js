@@ -27,6 +27,13 @@ const userSchema = new mongoose.Schema(
       enum: ["worker", "manager", "admin"],
       default: "worker",
     },
+
+    trustScore: {
+      type: Number,
+      default: 50,
+      min: 0,
+      max: 100,
+    },
   },
   {
     timestamps: true,

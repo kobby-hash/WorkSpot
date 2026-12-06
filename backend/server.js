@@ -2,7 +2,13 @@ import express from "express";
 import dotenv from "dotenv";
 import cors from "cors";
 import dns from "node:dns";
+
 import connectDB from "./config/db.js";
+import authRoutes from "./routes/authRoutes.js";
+import userRoutes from "./routes/userRoutes.js";
+import spaceRoutes from "./routes/spaceRoutes.js";
+import statusRoutes from "./routes/statusRoutes.js";
+import checkInRoutes from "./routes/checkInRoutes.js";
 
 // Configure DNS to use Cloudflare
 dns.setServers(["1.1.1.1"]);
@@ -16,6 +22,14 @@ const app = express();
 // Middleware
 app.use(cors());
 app.use(express.json());
+
+// Mount routes
+// Mount routes
+app.use("/api/auth", authRoutes);
+app.use("/api/users", userRoutes);
+app.use("/api/spaces", spaceRoutes);
+app.use("/api/status", statusRoutes);
+app.use("/api/checkins", checkInRoutes);
 
 // Test route
 app.get("/", (req, res) => {
